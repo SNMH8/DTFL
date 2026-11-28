@@ -1,0 +1,122 @@
+# =====================================================================
+#  DTFL - Robust Federated Learning with Digital Twin + Blockchain audit
+#  Main configuration file. Every script reads this file.
+#  Override any value from the command line, e.g.:
+#     python scripts/04_run_experiments.py --set fl.rounds=50
+# =====================================================================
+
+data:
+  path: data/veremi_all.csv      # VeReMi Extension CSV built by scripts/convert_veremi_json.py
+  label_col: auto                # auto-detect (attack / class / label / attackerType ...)
+  benign_value: 0                # label value that means "benign"; everything else = malicious
+  sender_col: auto               # senderPseudo / sender  (needed for temporal features)
+  time_col: auto                 # sendTime / rcvTime     (needed for temporal features)
+  attack_type_col: auto          # attack_type (text) - used ONLY for per-attack reports, never as input
+  keep_type: null                # e.g. 3 = keep only received beacons (VeReMi type 3); null = keep all
+  drop_cols: []                  # extra columns to remove from the model inputs
+  sample_size: 100000            # null = use ALL rows (millions -> slower but better)
+  test_size: 0.2
+  split: sender                  # sender = whole vehicles in train OR test (no leakage, recommended)
+                                 # random = row-level 80:20 split (what the thesis draft describes)
+  temporal_features: true        # per-sender consistency features (strongly recommended for VeReMi)
+  cache_dir: data/processed      # preprocessed arrays are cached here
+
+fl:
+  n_clients: 20
+  rounds: 20
+  local_epochs: 1
+  batch_size: 64
+  lr: 0.05
+  distribution: iid              # iid | noniid
+  dirichlet_alpha: 0.5
+  class_weight: balanced         # balanced | none
+  optimizer: sgd                 # sgd | adam
+
+model:
+  backend: auto                  # auto (torch if installed, else numpy) | torch | numpy
+  hidden: [64, 32]
+  device: auto                   # auto | cpu | cuda   (torch backend only)
+
+attack:
+  type: signflip                 # none | signflip | gaussian
+  ratio: 0.10                    # fraction of malicious clients
+  signflip_scale: 5.0            # alpha in  dW_mal = -alpha * dW
+  gaussian_sigma: 2.0            # std of noise added to the update
+  signflip_weak_scale: 1.0       # unseen attack: weaker sign-flip  dW_mal = -beta * dW
+  normnoise_scale: 1.0           # unseen attack: random direction, same L2 norm as the honest update
+  alie_noise_scale: 0.5          # alie_noisy: per-attacker noise (x sigma) that breaks identical updates
+  ipm_eps: 0.5                   # IPM: attackers send -eps * mean of their honest updates
+  onoff_prob: 0.5                # intermittent attackers (<attack>_onoff): chance of attacking in a round
+  start_round: 0
+
+defense:
+  method: full                   # fedavg | krum | trimmed_mean | median | fl_dt | full
+  krum_f: auto                   # auto = number of malicious clients
+  krum_misestimated_f: 2         # krum_misf: Krum with a fixed (mis-estimated) number of attackers
+  fltrust_root_size: 100         # fltrust: clean samples held by the server
+  twin_beta: 0.5                 # twin prediction = beta * client history + (1 - beta) * last global update
+  twin_ewma: 0.5                 # weight of the old history when a new accepted update arrives
+  trim_ratio: 0.2                # fraction trimmed from EACH side (trimmed mean)
+  temporal_weight: 0.75          # full_t: R = w*p(t) + (1-w)*mean(p(t-1), p(t-2))
+
+detector:
+  path: models/detector.joblib
+  data_path: models/detector_training_data.csv
+  norm_filter_path: models/norm_filter.json   # tuned k of the norm-threshold baseline
+  adv_path: models/detector_adv.joblib      # detector of fl_dt_adv / full_adv (configs/adv_detector.yaml)
+  base_path: models/detector_base.joblib            # ablation detector without the twin-prediction features
+  model: extra_trees             # extra_trees | random_forest
+  n_estimators: 300
+  threshold: auto                # auto = chosen on validation runs (max F1); or a number e.g. 0.625
+
+reputation:
+  initial: 100
+  penalty: 25
+  reward: 2
+  threshold: 50
+  min_consecutive: 3
+  min_total: 4
+  warmup_rounds: 0               # no exclusion before this round
+  readmit_after: 3               # full_t: clean probation rounds needed for re-admission
+  readmit_reputation: 60         # full_t: reputation after re-admission
+
+experiment:
+  detector_seeds: [100, 101, 102]        # seeds used ONLY to generate detector training data (no leakage)
+  detector_attacks: [signflip, gaussian] # attacks the detector is trained on ("seen" attacks)
+  detector_ratios: [0.05, 0.10, 0.20]
+  detector_distributions: [iid, noniid]
+  include_clean_baseline: true           # FedAvg with no attack, per distribution and seed
+  workers: 3                             # parallel runs (CPU cores); 1 = sequential
+  output_dir: results
+  # Each grid = one block of experiments. Results go to the same files with a "grid" column.
+  grids:
+    main:                                # main comparison (Chapter 5 main tables), 5 seeds
+      distributions: [iid, noniid]
+      attacks: [signflip, gaussian]
+      ratios: [0.05, 0.10, 0.20]
+      methods: [fedavg, krum, krum_misf, multikrum, bulyan, trimmed_mean, median, normthr, normclip, fltrust, foolsgold, fl_dt6, fl_dt, full, full_t, fl_dt_adv, full_adv]
+      seeds: [0, 1, 2, 3, 4]
+    unseen:                              # attacks the detector never saw in training
+      distributions: [iid, noniid]
+      attacks: [signflip_weak, normnoise, labelflip]
+      ratios: [0.20]
+      methods: [fedavg, krum, trimmed_mean, median, fl_dt, full, full_t, fl_dt_adv, full_adv]
+      seeds: [0, 1, 2]
+    hetero:                              # stronger and weaker data heterogeneity
+      distributions: [noniid_a0.1, noniid_a1.0]
+      attacks: [signflip, gaussian]
+      ratios: [0.20]
+      methods: [fedavg, krum, trimmed_mean, median, fl_dt, full, full_t, fl_dt_adv, full_adv]
+      seeds: [0, 1, 2]
+    adaptive:                            # adaptive attacks (ALIE, IPM, Min-Max)
+      distributions: [iid, noniid]
+      attacks: [alie, ipm, minmax, alie_noisy]
+      ratios: [0.20]
+      methods: [fedavg, krum, krum_misf, multikrum, bulyan, trimmed_mean, median, normthr, normclip, fltrust, foolsgold, fl_dt6, fl_dt, full, full_t, fl_dt_adv, full_adv]
+      seeds: [0, 1, 2]
+    intermittent:                        # on-off attackers: attack in about half of the rounds
+      distributions: [iid, noniid]
+      attacks: [signflip_onoff, gaussian_onoff]
+      ratios: [0.20]
+      methods: [fedavg, krum, krum_misf, multikrum, bulyan, trimmed_mean, median, normthr, normclip, fltrust, foolsgold, fl_dt6, fl_dt, full, full_t, fl_dt_adv, full_adv]
+      seeds: [0, 1, 2]

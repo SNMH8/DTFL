@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+# dataset (not redistributed) and generated files
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+results*/
+# local environment files
+.ipynb_checkpoints/
+.vscode/
+.idea/

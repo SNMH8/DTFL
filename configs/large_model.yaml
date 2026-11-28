@@ -1,0 +1,26 @@
+# Larger model profile: inherits everything from default.yaml and changes only the model.
+# Its own detector and results folder (update statistics depend on the model size).
+base: default.yaml
+
+model:
+  hidden: [128, 64, 32]
+
+fl:
+  optimizer: adam
+  lr: 0.001
+
+detector:
+  path: models/detector_large.joblib
+  data_path: models/detector_training_data_large.csv
+  norm_filter_path: models/norm_filter_large.json
+  base_path: models/detector_base_large.joblib            # ablation detector without the twin-prediction features
+
+experiment:
+  output_dir: results_large
+  grids:
+    main:
+      distributions: [iid, noniid]
+      attacks: [signflip, gaussian]
+      ratios: [0.20]
+      methods: [fedavg, krum, trimmed_mean, median, fl_dt, full, full_t]
+      seeds: [0, 1, 2]

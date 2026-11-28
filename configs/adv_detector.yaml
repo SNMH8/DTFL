@@ -1,0 +1,14 @@
+# Detector of FL+DT_adv / Full_adv: ten features (six round statistics, two twin-prediction
+# features, two collusion features) and training data that also contain two adaptive attacks.
+# Min-Max and noisy ALIE are NOT used for training, so they stay unseen.
+base: default.yaml
+detector:
+  features: dt10
+  path: models/detector_adv.joblib
+  data_path: models/detector_training_data_adv.csv
+  norm_filter_path: models/norm_filter_adv.json
+  base_path: ""
+experiment:
+  output_dir: results_adv
+  detector_attacks: [signflip, gaussian, alie, ipm]
+  detector_ratios: [0.10, 0.20]       # colluding attacks need at least two attackers
